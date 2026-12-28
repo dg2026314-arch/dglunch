@@ -1,76 +1,114 @@
-# dglunch
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>구글 시트 연결 시험</title>
+  <style>
+    body { font-family: sans-serif; max-width: 420px; margin: 40px auto; padding: 0 16px; }
+    label { display: block; margin-top: 12px; }
+    input { width: 100%; box-sizing: border-box; padding: 8px; font-size: 16px; }
+    button { margin-top: 16px; margin-right: 8px; padding: 8px 16px; font-size: 16px; }
+    pre { background: #f2f2f2; padding: 12px; min-height: 24px; white-space: pre-wrap; word-break: break-all; }
+    #error { color: red; }
+  </style>
+</head>
+<body>
+  <h1>구글 시트 연결 시험</h1>
 
-import streamlit as st
+  <label for="date">날짜</label>
+  <input type="date" id="date">
 
-# 페이지 기본 설정
-st.set_page_config(
-    page_title="두근두근 급식실",
-    page_icon="💗",
-    layout="centered"
-)
+  <label for="menu">메뉴</label>
+  <input type="text" id="menu" placeholder="예: 비빔밥">
 
-# 앱 제목
-st.title("💗 두근두근 급식실")
-st.subheader("12월 21일 (월) 점심 메뉴 🍚")
+  <button type="button" id="saveBtn">저장하기</button>
+  <button type="button" id="loadBtn">읽어 오기</button>
 
-st.write("오늘의 급식 메뉴에 하트를 눌러 주세요!")
+  <p id="status"></p>
+  <p id="error"></p>
 
-# 오늘의 급식 메뉴
-menus = [
-    "추가밥",
-    "영양닭죽",
-    "돈육메추리알조림",
-    "오징어초무침",
-    "동치미",
-    "군고구마",
-    "흰우유"
-]
+  <h2>시트의 답</h2>
+  <pre id="result"></pre>
 
-# 메뉴별 하트 수를 처음에 0으로 설정
-if "hearts" not in st.session_state:
-    st.session_state.hearts = {
-        menu: 0 for menu in menus
+  <script>
+    const SHEET_URL = "https://script.google.com/macros/s/AKfycby2beWTUhAWJQOAwb2pg1DAJGCD3Ef1pKeUYPQJq9v0xMdo7Wqlw3UBAJO-drC28BL6/exec";
+
+    // 값들을 주소 뒤에 붙여 GET으로 부르고, 시트의 답(객체)을 돌려줍니다.
+    async function callSheet(params) {
+      const url = SHEET_URL + "?" + new URLSearchParams(params).toString();
+
+      let response;
+      try {
+        response = await fetch(url);
+      } catch (e) {
+        throw new Error("연결하지 못했어요. 인터넷 연결이나 시트의 배포 설정을 확인하세요. (" + e.message + ")");
+      }
+
+      if (!response.ok) {
+        throw new Error("연결하지 못했어요. (HTTP " + response.status + ")");
+      }
+
+      try {
+        return await response.json();
+      } catch (e) {
+        throw new Error("시트의 답이 JSON 형식이 아니에요. 배포 주소와 권한을 확인하세요.");
+      }
     }
 
-# 메뉴를 하나씩 화면에 표시
-st.divider()
+    const dateInput = document.getElementById("date");
+    const menuInput = document.getElementById("menu");
+    const saveBtn = document.getElementById("saveBtn");
+    const loadBtn = document.getElementById("loadBtn");
+    const statusText = document.getElementById("status");
+    const errorText = document.getElementById("error");
+    const resultBox = document.getElementById("result");
 
-for i, menu in enumerate(menus):
+    async function send(params) {
+      errorText.textContent = "";
+      resultBox.textContent = "";
+      statusText.textContent = "시트에 요청하는 중...";
+      saveBtn.disabled = true;
+      loadBtn.disabled = true;
 
-    # 메뉴 이름과 하트 버튼을 같은 줄에 배치
-    col1, col2 = st.columns([4, 1])
+      try {
+        const data = await callSheet(params);
+        resultBox.textContent = JSON.stringify(data);
+        if (!data.ok) {
+          errorText.textContent = data.error || "알 수 없는 오류가 생겼어요.";
+        }
+      } catch (e) {
+        errorText.textContent = e.message;
+      } finally {
+        statusText.textContent = "";
+        saveBtn.disabled = false;
+        loadBtn.disabled = false;
+      }
+    }
 
-    with col1:
-        st.write(f"🍽️ {menu}")
+    // 달력의 "2026-12-24"를 "20261224"로 바꿉니다.
+    function getDate() {
+      return dateInput.value.replaceAll("-", "");
+    }
 
-    with col2:
-        # 버튼을 누르면 해당 메뉴의 하트 수 증가
-        if st.button(
-            f"❤️ {st.session_state.hearts[menu]}",
-            key=f"heart_{i}"
-        ):
-            st.session_state.hearts[menu] += 1
-            st.rerun()
+    saveBtn.addEventListener("click", () => {
+      const date = getDate();
+      const menu = menuInput.value.trim();
+      if (!date || !menu) {
+        errorText.textContent = "날짜와 메뉴를 모두 입력하세요.";
+        return;
+      }
+      send({ date: date, menu: menu });
+    });
 
-    st.divider()
-
-# 하트 현황 안내
-st.markdown("### 💕 급식 인기 현황")
-
-# 가장 많은 하트를 받은 메뉴 찾기
-max_hearts = max(st.session_state.hearts.values())
-
-if max_hearts > 0:
-    popular_menus = [
-        menu for menu, count in st.session_state.hearts.items()
-        if count == max_hearts
-    ]
-
-    st.success(
-        f"현재 인기 메뉴: {', '.join(popular_menus)} "
-        f"({max_hearts} ❤️)"
-    )
-else:
-    st.info("아직 하트를 누른 메뉴가 없어요. 첫 하트를 눌러 주세요! 💗")
-
-st.caption("맛있는 점심 먹고 오늘도 행복한 하루 보내세요! 🌸")
+    loadBtn.addEventListener("click", () => {
+      const date = getDate();
+      if (!date) {
+        errorText.textContent = "날짜를 입력하세요.";
+        return;
+      }
+      send({ date: date });
+    });
+  </script>
+</body>
+</html>
